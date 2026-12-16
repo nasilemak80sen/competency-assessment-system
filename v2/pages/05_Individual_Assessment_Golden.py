@@ -344,7 +344,18 @@ def render_page():
 
     def _assigned_ruler(row):
         if ruler_map:
-            value = _rg_get_person_ruler(row, ruler_map)
+            # _rg_get_person_ruler uses boolean fallback between ruler fields.
+            # Convert pandas NA values to None first to avoid ambiguous truth tests.
+            ruler_data = {}
+            for column in ("Ruler Type", "ruler_type", "Background"):
+                value = row.get(column)
+                try:
+                    if pd.isna(value):
+                        value = None
+                except (TypeError, ValueError):
+                    pass
+                ruler_data[column] = value
+            value = _rg_get_person_ruler(ruler_data, ruler_map)
             return str(value).strip() if value is not None else "Unassigned"
         for column in ("Ruler Type", "ruler_type", "Background"):
             value = _text(row.get(column), "")
@@ -361,7 +372,7 @@ def render_page():
     ruler_options = _filter_options(profile_df["_assigned_ruler_filter"])
 
     st.markdown("#### Filter Personnel")
-    filter_heading_col, reset_col = st.columns([5, 0.75], vertical_alignment="bottom")
+    _, reset_col = st.columns([5, 0.75], vertical_alignment="bottom")
     with reset_col:
         if st.button("Reset", type="secondary", use_container_width=True, key="individual_reset_filters"):
             for filter_key in filter_keys:
@@ -399,7 +410,7 @@ def render_page():
     filtered_profile_df = profile_df.copy()
     if selected_salary_grades and "SG" in filtered_profile_df.columns:
         filtered_profile_df = filtered_profile_df[
-            filtered_profile_df["SG"].astype("string").str.strip().isin(selected_salary_grades)
+            filtered_profile_df["SG"].astype("string").str.strip().str.upper().isin(selected_salary_grades)
         ]
     if selected_departments and "Department" in filtered_profile_df.columns:
         filtered_profile_df = filtered_profile_df[
