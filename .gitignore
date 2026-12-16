@@ -29,4 +29,6 @@ env/
 # Private Streamlit credentials
 .streamlit/secrets.toml
 .streamlit/secrets.toml.*
+v2/.streamlit/secrets.toml
+v2/.streamlit/secrets.toml.*
 !.streamlit/secrets.toml.example
