@@ -6,22 +6,52 @@ replace this layer later without changing RBAC/page policies.
 from __future__ import annotations
 import hashlib, hmac, json, os, sqlite3
 from datetime import datetime
+from pathlib import Path
 from typing import Optional
 from config import DATABASE_PATH
 
-def _streamlit_admin_credentials() -> tuple[str, str, str]:
-    """Read deployment credentials from Streamlit Secrets without exposing them in Git."""
+
+def _streamlit_secrets_mapping():
+    """Read Streamlit Secrets only when a configured secrets source exists.
+
+    Accessing st.secrets with no file configured makes Streamlit emit
+    "No secrets found". The app supports environment-variable bootstrap too,
+    so an absent optional secrets file should not generate repeated warnings.
+    """
     try:
         import streamlit as st
-        admin = st.secrets.get("admin", {})
-        username = str(admin.get("username", "")).strip()
-        password = str(admin.get("password", ""))
-        display_name = str(admin.get("display_name", "POC Administrator")).strip() or "POC Administrator"
-        if username and password:
-            return username, password, display_name
+        from streamlit import config
+
+        configured_paths = config.get_option("secrets.files")
+        for configured_path in configured_paths:
+            path = Path(configured_path).expanduser()
+            if path.is_file():
+                return st.secrets
+            # Also support Streamlit's directory-based secret mounts. A valid
+            # directory mount contains one or more subdirectories with files.
+            if path.is_dir():
+                try:
+                    for child in path.iterdir():
+                        if child.is_dir() and any(item.is_file() for item in child.iterdir()):
+                            return st.secrets
+                except OSError:
+                    continue
     except Exception:
-        # Streamlit Secrets may be unavailable during local/unit-test execution.
+        # Missing or unavailable Streamlit Secrets is allowed when credentials
+        # are supplied through environment variables or an existing DB account.
         pass
+    return {}
+
+
+def _streamlit_admin_credentials(secrets=None) -> tuple[str, str, str]:
+    """Read legacy single-admin credentials from an already-loaded mapping."""
+    secrets = _streamlit_secrets_mapping() if secrets is None else secrets
+    admin = secrets.get("admin", {}) if hasattr(secrets, "get") else {}
+    username = str(admin.get("username", "")).strip()
+    password = str(admin.get("password", ""))
+    display_name = str(admin.get("display_name", "POC Administrator")).strip() or "POC Administrator"
+    if username and password:
+        return username, password, display_name
     return "", "", ""
 
 def _admin_credentials_from_mapping(admins) -> list[tuple[str, str, str]]:
@@ -54,18 +84,15 @@ def _streamlit_admin_credentials_list() -> list[tuple[str, str, str]]:
 
     Each configured account is bootstrapped and tracked independently.
     """
-    try:
-        import streamlit as st
-
-        credentials = _admin_credentials_from_mapping(st.secrets.get("admins", {}))
-        if credentials:
-            return credentials
-    except Exception:
-        # Secrets may be unavailable during local/unit-test execution.
-        pass
+    secrets = _streamlit_secrets_mapping()
+    credentials = _admin_credentials_from_mapping(
+        secrets.get("admins", {}) if hasattr(secrets, "get") else {}
+    )
+    if credentials:
+        return credentials
 
     # Keep existing [admin] deployments and tests working during migration.
-    username, password, display_name = _streamlit_admin_credentials()
+    username, password, display_name = _streamlit_admin_credentials(secrets)
     if username and password:
         return [(username, password, display_name)]
     return []
