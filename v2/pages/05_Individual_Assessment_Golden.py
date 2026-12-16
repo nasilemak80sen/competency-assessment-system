@@ -361,7 +361,15 @@ def render_page():
     ruler_options = _filter_options(profile_df["_assigned_ruler_filter"])
 
     st.markdown("#### Filter Personnel")
-    filter_cols = st.columns([1, 1.35, 1.2, 0.75], vertical_alignment="bottom")
+    filter_heading_col, reset_col = st.columns([5, 0.75], vertical_alignment="bottom")
+    with reset_col:
+        if st.button("Reset", type="secondary", use_container_width=True, key="individual_reset_filters"):
+            for filter_key in filter_keys:
+                st.session_state.pop(filter_key, None)
+            st.session_state.pop("personnel_profile_select", None)
+            st.rerun()
+
+    filter_cols = st.columns([1, 1.35, 1.2], vertical_alignment="bottom")
     with filter_cols[0]:
         selected_salary_grades = st.multiselect(
             "Salary Grade",
@@ -383,12 +391,10 @@ def render_page():
             placeholder="All rulers",
             key="individual_filter_ruler",
         )
-    with filter_cols[3]:
-        if st.button("Reset", type="secondary", use_container_width=True, key="individual_reset_filters"):
-            for filter_key in filter_keys:
-                st.session_state.pop(filter_key, None)
-            st.session_state.pop("personnel_profile_select", None)
-            st.rerun()
+    st.caption(
+        "Ruler filters use each person's assigned career ruler. The Career Ruler control "
+        "below remains available to change the selected person's target analysis."
+    )
 
     filtered_profile_df = profile_df.copy()
     if selected_salary_grades and "SG" in filtered_profile_df.columns:
