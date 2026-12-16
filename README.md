@@ -599,9 +599,12 @@ The V2 application can create multiple default administrator accounts during sta
 
 For local development:
 
-1. Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`.
-2. Replace both password placeholders with private, unique passwords.
-3. Start the application with `streamlit run v2/app.py`.
+1. Create the V2 script-level secrets folder: `v2/.streamlit/`.
+2. Copy `.streamlit/secrets.toml.example` to `v2/.streamlit/secrets.toml`.
+3. Replace both password placeholders with private, unique passwords.
+4. Start the application from the repository root with `streamlit run v2/app.py`.
+
+The V2 entrypoint is `v2/app.py`, so the script-level secrets file belongs in `v2/.streamlit/secrets.toml`. A global Windows secrets file at `%userprofile%/.streamlit/secrets.toml` is also supported.
 
 For a hosted Streamlit deployment, add the following TOML structure to the app's private Secrets configuration:
 
