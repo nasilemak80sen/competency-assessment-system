@@ -73,6 +73,15 @@ def _normalise_staff_id(value):
         key = key[:-2]
     return key.casefold()
 
+def _filter_options(series):
+    """Return clean, unique text values for personnel filter widgets."""
+    if series is None:
+        return []
+    values = series.dropna().astype(str).str.strip()
+    values = values[~values.str.casefold().isin({"", "nan", "none", "nat"})]
+    return sorted(values.unique().tolist(), key=str.casefold)
+
+
 
 
 def _all_competency_codes():
@@ -322,8 +331,89 @@ def render_page():
         st.error("No valid personnel names are available.")
         st.stop()
 
+    # A map/profile deep link is an explicit personnel selection. Reset any
+    # previous cohort filters so the linked person remains reachable.
+    filter_keys = (
+        "individual_filter_salary_grade",
+        "individual_filter_department",
+        "individual_filter_ruler",
+    )
+    if requested_personnel_id is not None:
+        for filter_key in filter_keys:
+            st.session_state.pop(filter_key, None)
+
+    def _assigned_ruler(row):
+        if ruler_map:
+            value = _rg_get_person_ruler(row, ruler_map)
+            return str(value).strip() if value is not None else "Unassigned"
+        for column in ("Ruler Type", "ruler_type", "Background"):
+            value = _text(row.get(column), "")
+            if value:
+                return value
+        return "Unassigned"
+
+    # Use the same ruler-resolution function as readiness calculations, so
+    # the filter and the downstream target analysis agree on assigned ruler.
+    profile_df["_assigned_ruler_filter"] = profile_df.apply(_assigned_ruler, axis=1)
+
+    salary_grade_options = _rg_sort_salary_grades(_filter_options(profile_df.get("SG")))
+    department_options = _filter_options(profile_df.get("Department"))
+    ruler_options = _filter_options(profile_df["_assigned_ruler_filter"])
+
+    st.markdown("#### Filter Personnel")
+    filter_cols = st.columns([1, 1.35, 1.2, 0.75], vertical_alignment="bottom")
+    with filter_cols[0]:
+        selected_salary_grades = st.multiselect(
+            "Salary Grade",
+            salary_grade_options,
+            placeholder="All grades",
+            key="individual_filter_salary_grade",
+        )
+    with filter_cols[1]:
+        selected_departments = st.multiselect(
+            "Department",
+            department_options,
+            placeholder="All departments",
+            key="individual_filter_department",
+        )
+    with filter_cols[2]:
+        selected_rulers = st.multiselect(
+            "Ruler",
+            ruler_options,
+            placeholder="All rulers",
+            key="individual_filter_ruler",
+        )
+    with filter_cols[3]:
+        if st.button("Reset", type="secondary", use_container_width=True, key="individual_reset_filters"):
+            for filter_key in filter_keys:
+                st.session_state.pop(filter_key, None)
+            st.session_state.pop("personnel_profile_select", None)
+            st.rerun()
+
+    filtered_profile_df = profile_df.copy()
+    if selected_salary_grades and "SG" in filtered_profile_df.columns:
+        filtered_profile_df = filtered_profile_df[
+            filtered_profile_df["SG"].astype("string").str.strip().isin(selected_salary_grades)
+        ]
+    if selected_departments and "Department" in filtered_profile_df.columns:
+        filtered_profile_df = filtered_profile_df[
+            filtered_profile_df["Department"].astype("string").str.strip().isin(selected_departments)
+        ]
+    if selected_rulers:
+        filtered_profile_df = filtered_profile_df[
+            filtered_profile_df["_assigned_ruler_filter"].isin(selected_rulers)
+        ]
+
+    st.caption(
+        f"Showing **{len(filtered_profile_df):,}** of **{len(profile_df):,}** personnel. "
+        "Choose multiple values within a filter; filters combine across fields."
+    )
+    if filtered_profile_df.empty:
+        st.warning("No personnel match the selected filters. Adjust the filters or select Reset.")
+        st.stop()
+
     base_labels = []
-    for _, row in profile_df.iterrows():
+    for _, row in filtered_profile_df.iterrows():
         name = str(row.get("Name", "")).strip()
         staff_value = row.get("Staff ID")
         staff_id = (
@@ -347,14 +437,14 @@ def render_page():
     requested_staff_key = _normalise_staff_id(requested_staff_id)
     if requested_staff_key:
         matching_indexes = [
-            index for index, (_, row) in enumerate(profile_df.iterrows())
+            index for index, (_, row) in enumerate(filtered_profile_df.iterrows())
             if _normalise_staff_id(row.get("Staff ID")) == requested_staff_key
         ]
         if len(matching_indexes) == 1:
             default_index = matching_indexes[0]
         elif requested_person_name:
             name_matches = [
-                index for index, name in enumerate(profile_df["Name"].astype(str))
+                index for index, name in enumerate(filtered_profile_df["Name"].astype(str))
                 if name.strip().casefold() == str(requested_person_name).strip().casefold()
             ]
             if len(name_matches) == 1:
@@ -365,9 +455,10 @@ def render_page():
                     "the master workbook. Please verify its Staff ID."
                 )
 
-    # A map selection may target a different person from the previous page
-    # visit. Clear the prior widget choice so the database ID drives this run.
+    # Clear a stale selection when the new filter combination removes it.
     if requested_personnel_id is not None:
+        st.session_state.pop("personnel_profile_select", None)
+    elif st.session_state.get("personnel_profile_select") not in labels:
         st.session_state.pop("personnel_profile_select", None)
 
     selection_col, refresh_col = st.columns([5, 1], vertical_alignment="bottom")
@@ -384,7 +475,7 @@ def render_page():
             st.rerun()
 
     selected_index = labels.index(selected_label)
-    person = profile_df.iloc[selected_index]
+    person = filtered_profile_df.iloc[selected_index].drop(labels=["_assigned_ruler_filter"], errors="ignore")
     selected_name = str(person.get("Name", "")).strip()
 
     session = open_session()
