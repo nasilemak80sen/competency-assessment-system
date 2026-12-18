@@ -86,7 +86,7 @@ def test_configured_admin_bootstrap_repairs_existing_inactive_account(monkeypatc
     monkeypatch.setattr(
         auth_service,
         "_streamlit_admin_credentials",
-        lambda: ("admin", "ConfiguredPass123", "System Administrator"),
+        lambda secrets=None: ("admin", "ConfiguredPass123", "System Administrator"),
     )
 
     auth_service.ensure_auth_table()
@@ -122,7 +122,7 @@ def test_configured_admin_bootstrap_does_not_reset_password_on_each_rerun(monkey
     monkeypatch.setattr(
         auth_service,
         "_streamlit_admin_credentials",
-        lambda: ("admin", "ConfiguredPass123", "System Administrator"),
+        lambda secrets=None: ("admin", "ConfiguredPass123", "System Administrator"),
     )
 
     assert auth_service.bootstrap_admin_from_environment() is True
@@ -146,7 +146,7 @@ def test_configured_admin_secret_rotation_is_applied_once(monkeypatch, tmp_path:
     monkeypatch.setattr(
         auth_service,
         "_streamlit_admin_credentials",
-        lambda: ("admin", credentials["password"], "System Administrator"),
+        lambda secrets=None: ("admin", credentials["password"], "System Administrator"),
     )
 
     assert auth_service.bootstrap_admin_from_environment() is True
@@ -163,7 +163,7 @@ def test_relt2026_is_bootstrapped_as_admin_from_private_streamlit_secrets(monkey
     monkeypatch.setattr(
         auth_service,
         "_streamlit_admin_credentials",
-        lambda: ("RELT2026", "TestOnlySecret_934!", "RELT Administrator"),
+        lambda secrets=None: ("RELT2026", "TestOnlySecret_934!", "RELT Administrator"),
     )
 
     assert auth_service.bootstrap_admin_from_environment() is True
