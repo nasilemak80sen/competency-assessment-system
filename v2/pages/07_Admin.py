@@ -640,11 +640,9 @@ if master_data_error:
         "available from the database. Details: " + master_data_error
     )
 
-directory_tab, add_tab, edit_tab, assessment_tab, archive_tab = st.tabs(
+directory_tab, assessment_tab, archive_tab = st.tabs(
     [
-        "📋 Personnel Directory",
-        "➕ Add Personnel",
-        "✏️ Edit Profile",
+        "👥 Personnel",
         "🧾 Assessment Management",
         "🗄️ Archive & Restore",
     ]
@@ -652,239 +650,361 @@ directory_tab, add_tab, edit_tab, assessment_tab, archive_tab = st.tabs(
 
 
 # ---------------------------------------------------------------------------
-# Personnel Directory
+# Personnel workspace — directory and profile editing in one master-detail view
 # ---------------------------------------------------------------------------
 
 with directory_tab:
     st.subheader("Personnel Directory")
-    st.caption("Search and filter active database records. Select a row to carry that employee into Edit Profile.")
+    st.caption(
+        "Search the workforce directory and open an employee profile directly. "
+        "Profile editing is available beside the directory; there is no separate edit tab."
+    )
 
-    f1, f2, f3, f4 = st.columns([2.4, 1.3, 1.3, 1.0])
+    notice = st.session_state.pop("_personnel_admin_notice", None)
+    if notice:
+        st.success(notice)
+
+    header_col, add_action_col = st.columns([4.5, 1.2], vertical_alignment="center")
+    with header_col:
+        st.markdown("#### Workforce records")
+        st.caption(
+            "Select a row once to view and edit that employee. Changes are saved only "
+            "when you submit the profile form."
+        )
+    with add_action_col:
+        if st.button(
+            "＋ Add personnel",
+            type="primary",
+            use_container_width=True,
+            key="open_add_personnel_panel",
+        ):
+            st.session_state["admin_show_add_personnel_form"] = True
+            st.session_state["admin_selected_person_id"] = None
+            st.session_state["admin_directory_widget_nonce"] = (
+                int(st.session_state.get("admin_directory_widget_nonce", 0)) + 1
+            )
+            st.rerun()
+
+    def _directory_filter_options(frame: pd.DataFrame, column: str) -> list[str]:
+        if column not in frame.columns:
+            return []
+        values = {
+            str(value).strip()
+            for value in frame[column].dropna().tolist()
+            if str(value).strip()
+        }
+        return sorted(values, key=str.casefold)
+
+    f1, f2, f3, f4, f5, f6 = st.columns([2.3, 1.15, 1.2, 1.15, 0.9, 0.95])
     with f1:
         search_term = st.text_input(
-            "Search personnel",
-            placeholder="Name, Staff ID or department",
+            "Search",
+            placeholder="Name, Staff ID, email or department",
             key="personnel_directory_search",
         ).strip().casefold()
     with f2:
-        departments = sorted(
-            value for value in active_people["department"].dropna().astype(str).unique()
-            if value.strip()
-        )
+        departments = _directory_filter_options(active_people, "department")
         department_filter = st.selectbox(
-            "Department", ["All departments", *departments],
+            "Department",
+            ["All departments", *departments],
             key="personnel_directory_department",
         )
     with f3:
-        employment_values = sorted(
-            value for value in active_people["employment_category"].dropna().astype(str).unique()
-            if value.strip()
-        )
-        employment_filter = st.selectbox(
-            "Employment", ["All types", *employment_values],
-            key="personnel_directory_employment",
+        sections = _directory_filter_options(active_people, "section_name")
+        section_filter = st.selectbox(
+            "Section",
+            ["All sections", *sections],
+            key="personnel_directory_section",
         )
     with f4:
-        grades = sorted(
-            value for value in active_people["sg"].dropna().astype(str).unique()
-            if value.strip()
+        employment_values = _directory_filter_options(active_people, "employment_category")
+        employment_filter = st.selectbox(
+            "Employment",
+            ["All types", *employment_values],
+            key="personnel_directory_employment",
         )
+    with f5:
+        grades = _directory_filter_options(active_people, "sg")
         grade_filter = st.selectbox(
-            "Salary grade", ["All grades", *grades],
+            "Salary grade",
+            ["All grades", *grades],
             key="personnel_directory_grade",
+        )
+    with f6:
+        status_filter = st.selectbox(
+            "Status",
+            ["All statuses", "Active", "Inactive"],
+            key="personnel_directory_status",
         )
 
     filtered_people = active_people.copy()
     if search_term:
-        searchable = (
-            filtered_people[["name", "staff_id", "department", "section_name", "email"]]
-            if "email" in filtered_people.columns
-            else filtered_people[["name", "staff_id", "department", "section_name"]]
-        )
-        mask = searchable.fillna("").astype(str).apply(
-            lambda column: column.str.casefold().str.contains(search_term, regex=False)
-        ).any(axis=1)
-        filtered_people = filtered_people[mask]
+        searchable_columns = [
+            column
+            for column in ("name", "staff_id", "department", "section_name", "email")
+            if column in filtered_people.columns
+        ]
+        if searchable_columns:
+            searchable = filtered_people[searchable_columns].fillna("").astype(str)
+            mask = searchable.apply(
+                lambda column: column.str.casefold().str.contains(search_term, regex=False)
+            ).any(axis=1)
+            filtered_people = filtered_people[mask]
+
     if department_filter != "All departments":
         filtered_people = filtered_people[
             filtered_people["department"].astype(str) == department_filter
+        ]
+    if section_filter != "All sections":
+        filtered_people = filtered_people[
+            filtered_people["section_name"].astype(str) == section_filter
         ]
     if employment_filter != "All types":
         filtered_people = filtered_people[
             filtered_people["employment_category"].astype(str) == employment_filter
         ]
     if grade_filter != "All grades":
-        filtered_people = filtered_people[filtered_people["sg"].astype(str) == grade_filter]
+        filtered_people = filtered_people[
+            filtered_people["sg"].astype(str).str.strip().str.upper() == grade_filter.upper()
+        ]
+    if status_filter == "Active":
+        filtered_people = filtered_people[filtered_people["is_active"]]
+    elif status_filter == "Inactive":
+        filtered_people = filtered_people[~filtered_people["is_active"]]
 
-    directory_display = pd.DataFrame(
-        {
-            "Name": filtered_people["name"].fillna(""),
-            "Staff ID": filtered_people["staff_id"].fillna(""),
-            "Position": filtered_people["staff_position"].fillna(""),
-            "Department": filtered_people["department"].fillna(""),
-            "Section": filtered_people["section_name"].fillna(""),
-            "Employment": filtered_people["employment_category"].fillna(""),
-            "SG": filtered_people["sg"].fillna(""),
-            "Status": filtered_people["is_active"].map(
-                lambda value: "Active" if bool(value) else "Inactive"
-            ),
-        },
-        index=filtered_people.index,
-    )
-
-    st.caption(f"Showing {len(filtered_people):,} of {available_count:,} available records.")
-    if filtered_people.empty:
-        st.info("No personnel match the current search and filters. Clear a filter or add a new record.")
-    else:
-        directory_key = hashlib.sha1(
-            ",".join(str(value) for value in filtered_people["id"].tolist()).encode("utf-8")
-        ).hexdigest()[:12]
-        selection_event = st.dataframe(
-            directory_display,
-            width="stretch",
-            hide_index=True,
-            height=420,
-            on_select="rerun",
-            selection_mode="single-row",
-            key=f"personnel_directory_{directory_key}",
+    if not filtered_people.empty:
+        filtered_people = filtered_people.sort_values(
+            ["name", "staff_id"],
+            key=lambda column: column.fillna("").astype(str).str.casefold(),
         )
-        selected_rows = list(selection_event.selection.rows)
-        if selected_rows:
-            selected_index = int(selected_rows[0])
-            selected_person = filtered_people.iloc[selected_index]
-            selected_id = int(selected_person["id"])
-            st.session_state["admin_selected_person_id"] = selected_id
 
-        selected_id = st.session_state.get("admin_selected_person_id")
-        selected_record = (
-            active_people[active_people["id"] == selected_id]
-            if selected_id is not None and "id" in active_people.columns
-            else pd.DataFrame()
+    directory_col, profile_col = st.columns([1.0, 1.35], gap="large")
+
+    with directory_col:
+        st.markdown("#### Directory")
+        st.caption(
+            f"Showing {len(filtered_people):,} of {available_count:,} active database records."
         )
-        if not selected_record.empty:
-            person = selected_record.iloc[0]
+
+        if filtered_people.empty:
+            st.info(
+                "No personnel match the current search and filters. "
+                "Clear a filter or add a new personnel record."
+            )
+        else:
+            directory_display = pd.DataFrame(
+                {
+                    "Name": filtered_people["name"].fillna(""),
+                    "Staff ID": filtered_people["staff_id"].fillna(""),
+                    "Department": filtered_people["department"].fillna(""),
+                    "Position": filtered_people["staff_position"].fillna(""),
+                    "SG": filtered_people["sg"].fillna(""),
+                    "Status": filtered_people["is_active"].map(
+                        lambda value: "Active" if bool(value) else "Inactive"
+                    ),
+                },
+                index=filtered_people.index,
+            )
+            directory_key = hashlib.sha1(
+                ",".join(str(value) for value in filtered_people["id"].tolist()).encode("utf-8")
+            ).hexdigest()[:12]
+            directory_nonce = int(
+                st.session_state.get("admin_directory_widget_nonce", 0)
+            )
+            selection_event = st.dataframe(
+                directory_display,
+                width="stretch",
+                hide_index=True,
+                height=620,
+                on_select="rerun",
+                selection_mode="single-row",
+                key=f"personnel_directory_{directory_key}_{directory_nonce}",
+                column_config={
+                    "Name": st.column_config.TextColumn("Employee", width="medium"),
+                    "Staff ID": st.column_config.TextColumn("Staff ID", width="small"),
+                    "Department": st.column_config.TextColumn("Department", width="small"),
+                    "Position": st.column_config.TextColumn("Position", width="medium"),
+                    "SG": st.column_config.TextColumn("SG", width="small"),
+                    "Status": st.column_config.TextColumn("Status", width="small"),
+                },
+            )
+
+            selected_rows = list(selection_event.selection.rows)
+            previous_selected_id = st.session_state.get("admin_selected_person_id")
+            if selected_rows:
+                selected_index = int(selected_rows[0])
+                selected_person = filtered_people.iloc[selected_index]
+                newly_selected_id = int(selected_person["id"])
+                if newly_selected_id != previous_selected_id:
+                    st.session_state["admin_selected_person_id"] = newly_selected_id
+                    st.session_state["admin_show_add_personnel_form"] = False
+                    st.session_state["_admin_assessment_person_sync_id"] = newly_selected_id
+
+            st.caption(
+                "Tip: click an employee row to open their profile in the panel on the right."
+            )
+
+    with profile_col:
+        show_add_form = bool(
+            st.session_state.get("admin_show_add_personnel_form", False)
+        )
+
+        if show_add_form:
             with st.container(border=True):
-                c1, c2 = st.columns([4, 1])
-                with c1:
-                    st.markdown(f"**{person.get('name', 'Unnamed personnel')}**")
-                    st.caption(
-                        f"Staff ID: {person.get('staff_id', '—')} · "
-                        f"{person.get('staff_position', 'Position not specified')} · "
-                        f"{person.get('department', 'Department not specified')}"
-                    )
-                with c2:
-                    st.info("Selected")
-                st.caption("This employee is selected for the Edit Profile and Assessment Entry sections.")
-        else:
-            st.info("Select a row in the directory to choose an employee.")
-
-    if archived_people.empty:
-        st.caption("There are no archived personnel records.")
-
-
-# ---------------------------------------------------------------------------
-# Add Personnel — available even when the database is empty
-# ---------------------------------------------------------------------------
-
-with add_tab:
-    st.subheader("Add a new personnel record")
-    st.caption(
-        "Register one employee directly in the database. For large batches, "
-        "use Admin: Import Data instead."
-    )
-    submitted, payload = _save_personnel_form(
-        "add_personnel_form_v2", "add_personnel", None, master_df
-    )
-    if submitted:
-        if not payload["name"]:
-            st.error("Full name is required.")
-        elif not payload["staff_id"]:
-            st.error("Staff ID is required.")
-        else:
-            session = open_session()
-            try:
-                ok, message, new_id = add_personnel(
-                    session, payload, changed_by=_current_admin_actor()
+                st.markdown("### Add personnel")
+                st.caption(
+                    "Create one employee record. Required fields are Full name and Staff ID. "
+                    "For bulk onboarding, use Admin: Import Data."
                 )
-                if ok:
-                    st.success(f"Personnel record created: {payload['name']} (Staff ID {payload['staff_id']}).")
-                    st.cache_data.clear()
-                    st.session_state["admin_selected_person_id"] = new_id
+                submitted, payload = _save_personnel_form(
+                    "add_personnel_form_v2",
+                    "add_personnel",
+                    None,
+                    master_df,
+                )
+                cancel_col, _ = st.columns([1, 3])
+                with cancel_col:
+                    cancel_add = st.button(
+                        "Cancel",
+                        key="cancel_add_personnel_panel",
+                        use_container_width=True,
+                    )
+
+                if cancel_add:
+                    st.session_state["admin_show_add_personnel_form"] = False
                     st.session_state["_reset_add_personnel_form_next_run"] = True
                     st.rerun()
-                else:
-                    st.error(message)
-            except Exception as exc:
-                session.rollback()
-                st.error(f"Unable to create personnel record: {exc}")
-            finally:
-                session.close()
 
+                if submitted:
+                    if not payload["name"]:
+                        st.error("Full name is required.")
+                    elif not payload["staff_id"]:
+                        st.error("Staff ID is required.")
+                    else:
+                        session = open_session()
+                        try:
+                            ok, message, new_id = add_personnel(
+                                session,
+                                payload,
+                                changed_by=_current_admin_actor(),
+                            )
+                            if ok:
+                                st.session_state["_personnel_admin_notice"] = (
+                                    f"Personnel record created: {payload['name']} "
+                                    f"(Staff ID {payload['staff_id']})."
+                                )
+                                st.session_state["admin_selected_person_id"] = (
+                                    int(new_id) if new_id is not None else None
+                                )
+                                st.session_state["admin_show_add_personnel_form"] = False
+                                st.session_state["_reset_add_personnel_form_next_run"] = True
+                                st.session_state["admin_directory_widget_nonce"] = (
+                                    int(st.session_state.get("admin_directory_widget_nonce", 0)) + 1
+                                )
+                                if new_id is not None:
+                                    st.session_state["_admin_assessment_person_sync_id"] = int(new_id)
+                                st.cache_data.clear()
+                                st.rerun()
+                            else:
+                                st.error(message)
+                        except Exception as exc:
+                            session.rollback()
+                            st.error(f"Unable to create personnel record: {exc}")
+                        finally:
+                            session.close()
 
-# ---------------------------------------------------------------------------
-# Edit Personnel — separate from creation
-# ---------------------------------------------------------------------------
-
-with edit_tab:
-    st.subheader("Edit personnel profile")
-    if active_people.empty:
-        st.info("There are no active database records to edit yet. Use Add Personnel to create the first record.")
-    else:
-        edit_id = st.session_state.get("admin_selected_person_id")
-        selected_record = (
-            active_people[active_people["id"] == edit_id]
-            if edit_id is not None
-            else pd.DataFrame()
-        )
-        if selected_record.empty:
-            st.info("Choose an employee in the Personnel Directory first, then open this section to edit their profile.")
         else:
-            db_row = selected_record.iloc[0].to_dict()
-            profile = _profile_row(db_row, master_df)
-            with st.container(border=True):
-                c1, c2, c3 = st.columns(3)
-                c1.metric("Staff ID", str(db_row.get("staff_id") or "—"))
-                c2.metric("Department", str(db_row.get("department") or "—"))
-                c3.metric("Salary grade", str(db_row.get("sg") or "—"))
-                updated_at = db_row.get("updated_at")
-                if not _is_missing(updated_at):
-                    st.caption(f"Last updated: {pd.to_datetime(updated_at).strftime('%d %b %Y, %H:%M')}")
-
-            st.caption("You are editing the employee selected in the Personnel Directory.")
-            submitted, payload = _save_personnel_form(
-                f"edit_personnel_form_{edit_id}",
-                f"edit_personnel_{edit_id}",
-                profile,
-                master_df,
+            edit_id = st.session_state.get("admin_selected_person_id")
+            selected_record = (
+                active_people[active_people["id"] == edit_id]
+                if edit_id is not None and "id" in active_people.columns
+                else pd.DataFrame()
             )
-            if submitted:
-                if not payload["name"]:
-                    st.error("Full name is required.")
-                elif not payload["staff_id"]:
-                    st.error("Staff ID is required.")
-                else:
-                    session = open_session()
-                    try:
-                        ok, message = update_personnel(
-                            session, edit_id, payload,
-                            changed_by=_current_admin_actor(),
+
+            if selected_record.empty:
+                with st.container(border=True):
+                    st.markdown("### Employee profile")
+                    st.info(
+                        "Select an employee from the directory to view and edit their profile. "
+                        "You can also add a new employee using the button above."
+                    )
+            else:
+                db_row = selected_record.iloc[0].to_dict()
+                profile = _profile_row(db_row, master_df)
+                with st.container(border=True):
+                    employee_name = str(db_row.get("name") or "Unnamed personnel")
+                    st.markdown(f"### {employee_name}")
+                    st.caption(
+                        f"Staff ID: {db_row.get('staff_id') or '—'} · "
+                        f"{db_row.get('staff_position') or 'Position not specified'}"
+                    )
+                    c1, c2, c3, c4 = st.columns(4)
+                    c1.metric("Department", db_row.get("department") or "—")
+                    c2.metric("Salary grade", db_row.get("sg") or "—")
+                    c3.metric(
+                        "Employment",
+                        db_row.get("employment_category") or "—",
+                    )
+                    c4.metric(
+                        "Status",
+                        "Active" if bool(db_row.get("is_active", True)) else "Inactive",
+                    )
+
+                    updated_at = pd.to_datetime(
+                        db_row.get("updated_at"),
+                        errors="coerce",
+                    )
+                    if pd.notna(updated_at):
+                        st.caption(
+                            f"Last updated: {updated_at.strftime('%d %b %Y, %H:%M')}"
                         )
-                        if ok:
-                            st.success(f"Profile updated for {payload['name']}.")
-                            st.cache_data.clear()
-                            st.rerun()
+
+                    st.divider()
+                    st.markdown("#### Edit employee profile")
+                    submitted, payload = _save_personnel_form(
+                        f"edit_personnel_form_{edit_id}",
+                        f"edit_personnel_{edit_id}",
+                        profile,
+                        master_df,
+                    )
+                    if submitted:
+                        if not payload["name"]:
+                            st.error("Full name is required.")
+                        elif not payload["staff_id"]:
+                            st.error("Staff ID is required.")
                         else:
-                            st.error(message)
-                    except Exception as exc:
-                        session.rollback()
-                        st.error(f"Unable to update personnel profile: {exc}")
-                    finally:
-                        session.close()
+                            session = open_session()
+                            try:
+                                ok, message = update_personnel(
+                                    session,
+                                    int(edit_id),
+                                    payload,
+                                    changed_by=_current_admin_actor(),
+                                )
+                                if ok:
+                                    st.session_state["_personnel_admin_notice"] = (
+                                        f"Profile updated for {payload['name']}."
+                                    )
+                                    st.session_state["_admin_assessment_person_sync_id"] = int(edit_id)
+                                    st.session_state["admin_directory_widget_nonce"] = (
+                                        int(st.session_state.get("admin_directory_widget_nonce", 0)) + 1
+                                    )
+                                    st.cache_data.clear()
+                                    st.rerun()
+                                else:
+                                    st.error(message)
+                            except Exception as exc:
+                                session.rollback()
+                                st.error(f"Unable to update personnel profile: {exc}")
+                            finally:
+                                session.close()
 
 
 # ---------------------------------------------------------------------------
 # Assessment Management — entry, competency matrix, and assessment history
 # ---------------------------------------------------------------------------
+
+
 
 with assessment_tab:
     st.subheader("Assessment Management")
@@ -903,13 +1023,29 @@ with assessment_tab:
         assessment_labels = {
             int(record["id"]): (
                 f"{record['name']} · {record['staff_id']} · "
-                f"{record.get('department') or 'Department not specified'}"
+                f"{record.get('department') or 'Department not specified'} · #{int(record['id'])}"
             )
             for _, record in active_people.sort_values(["name", "staff_id"]).iterrows()
         }
         assessment_label_to_id = {
             label: person_id for person_id, label in assessment_labels.items()
         }
+
+        # A new directory selection should flow into the assessment workspace.
+        # Consume the marker before creating the widget so Streamlit never sees
+        # a post-instantiation session-state mutation.
+        sync_person_id = st.session_state.pop("_admin_assessment_person_sync_id", None)
+        if sync_person_id is not None:
+            sync_person_id = int(sync_person_id)
+            if sync_person_id in assessment_labels:
+                st.session_state["admin_assessment_person_picker"] = (
+                    assessment_labels[sync_person_id]
+                )
+
+        current_picker_value = st.session_state.get("admin_assessment_person_picker")
+        if current_picker_value not in assessment_label_to_id:
+            st.session_state.pop("admin_assessment_person_picker", None)
+
         current_assessment_id = st.session_state.get("admin_selected_person_id")
         assessment_options = list(assessment_label_to_id)
         assessment_default = (
