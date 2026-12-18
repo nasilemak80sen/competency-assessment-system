@@ -11,16 +11,17 @@ def test_personnel_admin_page_is_valid_python():
     ast.parse(SOURCE)
 
 
-def test_directory_and_add_workflow_are_available_without_existing_people():
-    assert 'directory_tab, add_tab, edit_tab' in SOURCE
+def test_directory_and_profile_editor_share_one_workspace():
+    assert 'directory_tab, assessment_tab, archive_tab = st.tabs(' in SOURCE
     assert 'with directory_tab:' in SOURCE
-    assert 'with add_tab:' in SOURCE
-    assert 'with edit_tab:' in SOURCE
+    assert 'with profile_col:' in SOURCE
+    assert 'with add_tab:' not in SOURCE
+    assert 'with edit_tab:' not in SOURCE
     assert 'edit_id = st.session_state.get("admin_selected_person_id")' in SOURCE
-    assert "admin_edit_person_picker" not in SOURCE
+    assert 'admin_edit_person_picker' not in SOURCE
     assert 'st.session_state.get("admin_selected_person_id")' in SOURCE
-    assert 'There are no active database records to edit yet.' in SOURCE
-    assert 'Use Add Personnel to create the first record.' in SOURCE
+    assert 'Select an employee from the directory to view and edit their profile.' in SOURCE
+    assert 'admin_show_add_personnel_form' in SOURCE
     assert 'if active_people.empty: st.stop()' not in SOURCE
 
 
