@@ -698,7 +698,7 @@ with directory_tab:
     f1, f2, f3, f4, f5, f6 = st.columns([2.3, 1.15, 1.2, 1.15, 0.9, 0.95])
     with f1:
         search_term = st.text_input(
-            "Search",
+            "Search personnel",
             placeholder="Name, Staff ID, email or department",
             key="personnel_directory_search",
         ).strip().casefold()
@@ -783,7 +783,7 @@ with directory_tab:
     with directory_col:
         st.markdown("#### Directory")
         st.caption(
-            f"Showing {len(filtered_people):,} of {available_count:,} active database records."
+            f"Showing {len(filtered_people):,} of {available_count:,} non-archived database records."
         )
 
         if filtered_people.empty:
@@ -960,7 +960,7 @@ with directory_tab:
                         )
 
                     st.divider()
-                    st.markdown("#### Edit employee profile")
+                    st.markdown("#### Edit personnel profile")
                     submitted, payload = _save_personnel_form(
                         f"edit_personnel_form_{edit_id}",
                         f"edit_personnel_{edit_id}",
